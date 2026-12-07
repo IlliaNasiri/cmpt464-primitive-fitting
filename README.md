@@ -8,6 +8,8 @@ rotation, roundness), but it cannot make yes/no decisions (how many primitives, 
 or delete one). So we let an **evolution strategy make the discrete decisions** and **Adam tune the numbers**,
 interleaved. ResFit makes those decisions greedily and never revisits them; a population can.
 
+<p align="center"><img src="figures/story_pot.gif" width="480" alt="How our method rebuilds the pot, step by step"></p>
+
 ![Our method vs the baselines on the 5 shapes](figures/methods_seed0.png)
 *Columns: target, ours, ResFit + convex pieces, ResFit (our reimplementation), Adam. One colour per primitive.*
 
@@ -199,6 +201,7 @@ src/
     render.py        the static figures: one row per shape, one column per results folder
     turntable.py     the turning GIFs: one per shape, target and all methods side by side
     learning.py      the learning GIF: a fresh run of ours, best assembly after every generation
+    story.py         the story GIF: one shape rebuilt step by step, primitives morphing between steps
 results/<method>/seed<N>/
   metrics.json       per shape and mean: iou, voxel_iou, chamfer, k, seconds
   <shape>.pt         the fitted parameters, (K, 14) tensor      (Git LFS)
@@ -262,7 +265,7 @@ the end.
 ```
 
 This draws one row per shape: the target, then one column per folder. `src/viz/turntable.py` makes the turning GIFs
-and `src/viz/learning.py` the learning GIF, both in `figures/`. Pictures are drawn on the GPU with pyrender (headless OpenGL through EGL), so all figures take about 3 minutes, most of it the fresh run behind the learning GIF. The `.obj` files open in MeshLab or Blender,
+`src/viz/learning.py` the learning GIF and `src/viz/story.py [SHAPE]` the story GIF (default: pot), all in `figures/`. Pictures are drawn on the GPU with pyrender (headless OpenGL through EGL), so all figures take about 3 minutes, most of it the fresh run behind the learning GIF. The `.obj` files open in MeshLab or Blender,
 one mesh per primitive.
 
 ## 10. Limitations and next steps

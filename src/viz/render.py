@@ -5,6 +5,7 @@ through EGL); matplotlib only lays them out.
 Run from the project root:  python src/viz/render.py OUT.png FOLDER [FOLDER ...]
 e.g. python src/viz/render.py ours_vs_resfit.png results/ours/seed0 results/resfit_convex/seed0
 """
+import itertools
 import json
 import os
 import sys
@@ -18,6 +19,7 @@ import trimesh
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from scipy.optimize import linear_sum_assignment
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # src/
 import geometry
@@ -55,14 +57,40 @@ def look_from(azim, elev, distance=3.0):
     return pose
 
 
-def picture(meshes, azim=150, elev=15, colors=None):
+def match(prev, ind, same=0.3):
+    """Which primitive of `ind` is which of `prev` (K, P tensors): one-to-one, closest in log size and position,
+    only pairs closer than `same`. -> list of (index in ind, index in prev)."""
+    cost = torch.cdist(ind[:, :6], prev[:, :6]).cpu().numpy()
+    return [(r, c) for r, c in zip(*linear_sum_assignment(cost)) if cost[r, c] < same]
+
+
+def keep_colors(steps):
+    """A colour number per primitive for a sequence of assemblies. Edits reorder the primitives, so each one keeps
+    the colour of its match in the previous assembly; a primitive without a match is new and gets the first colour
+    not used in its assembly."""
+    colors = [list(range(len(steps[0])))]
+    for prev, ind in zip(steps, steps[1:]):
+        current = [None] * len(ind)
+        for r, c in match(prev, ind):
+            current[r] = colors[-1][c]
+        free = (k for k in itertools.count() if k not in current)
+        colors.append([k if k is not None else next(free) for k in current])
+    return colors
+
+
+def picture(meshes, azim=150, elev=15, colors=None, ghost=None):
     """RGB image of the meshes, one colour each (grey if only one). colors: a colour number per mesh (default 0, 1,
-    2, ...), so an animation can keep a primitive's colour when the list order changes."""
+    2, ...), so an animation can keep a primitive's colour when the list order changes. ghost: a mesh drawn faintly
+    see-through (the target, behind a fit)."""
     global renderer
     renderer = renderer or pyrender.OffscreenRenderer(SIZE, SIZE)
     scene = pyrender.Scene(bg_color=[1.0, 1.0, 1.0, 1.0], ambient_light=[0.35] * 3)
-    for k, m in zip(colors or range(len(meshes)), meshes):
-        color = list(PALETTE[k % len(PALETTE)]) if len(meshes) > 1 else [0.75] * 3
+    if ghost is not None:
+        material = pyrender.MetallicRoughnessMaterial(baseColorFactor=[0.55, 0.55, 0.6, 0.18], alphaMode="BLEND")
+        scene.add(pyrender.Mesh.from_trimesh(trimesh.Trimesh(ghost.vertices, ghost.faces), material=material,
+                                             smooth=False))
+    for k, m in zip(range(len(meshes)) if colors is None else colors, meshes):
+        color = list(PALETTE[k % len(PALETTE)]) if len(meshes) > 1 or colors is not None else [0.75] * 3
         material = pyrender.MetallicRoughnessMaterial(baseColorFactor=color + [1.0], metallicFactor=0.0,
                                                       roughnessFactor=0.8)
         plain = trimesh.Trimesh(m.vertices, m.faces)  # drop the file's own colours, so every mesh is lit alike

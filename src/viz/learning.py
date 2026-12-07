@@ -4,14 +4,11 @@ from results/ours (GPU runs are not bit-for-bit repeatable).
 
 Run from the project root:  python src/viz/learning.py   (writes figures/learning.gif)
 """
-import itertools
 import os
 import sys
 
 import matplotlib.pyplot as plt
-import torch
 from matplotlib.animation import FuncAnimation, PillowWriter
-from scipy.optimize import linear_sum_assignment
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # src/
 import geometry
@@ -19,32 +16,15 @@ import superfrustums
 from baseline import SHAPES
 from data import load_shape
 from ours import ours
-from render import draw
+from render import draw, keep_colors
 
 HOLD = 8  # extra frames on the final result
-SAME = 0.3  # a primitive this close (position + log size) to one of the previous generation is the same primitive
-
-
-def keep_colors(history):
-    """A colour number per primitive per generation. Edits reorder the primitives, so each one is matched to the
-    previous generation's primitives (closest in position and size, one to one) and keeps its colour; a primitive
-    with no close match is new and gets the first colour not used in its generation."""
-    colors = [list(range(len(history[0])))]
-    for prev, ind in zip(history, history[1:]):
-        cost = torch.cdist(ind[:, :6], prev[:, :6]).cpu().numpy()  # log size (3) and position (3)
-        current = [None] * len(ind)
-        for r, c in zip(*linear_sum_assignment(cost)):
-            if cost[r, c] < SAME:
-                current[r] = colors[-1][c]
-        free = (k for k in itertools.count() if k not in current)
-        colors.append([k if k is not None else next(free) for k in current])
-    return colors
-
 
 histories = {}
 for name in SHAPES:
-    histories[name] = []
-    ours(load_shape(name), history=histories[name])
+    history = []
+    ours(load_shape(name), history=history)
+    histories[name] = [ind for ind, _, _ in history[1:]]  # from the start after Adam on
 meshes = {name: [[geometry.to_mesh(superfrustums, ind[k:k + 1]) for k in range(len(ind))] for ind in h]
           for name, h in histories.items()}
 colors = {name: keep_colors(h) for name, h in histories.items()}
