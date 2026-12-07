@@ -28,6 +28,7 @@ from data import DATA_DIR
 NAMES = {"ours": "Ours", "resfit_convex": "ResFit + convex pieces", "resfit": "ResFit (our reimpl.)", "adam": "Adam",
          "evolution": "Ours without convex pieces"}  # results/<method>/seed<N> -> column label
 SIZE = 600  # pixels per picture
+PALETTE = plt.cm.tab20.colors + plt.cm.tab20b.colors  # 40 colours
 renderer = None
 
 
@@ -54,13 +55,14 @@ def look_from(azim, elev, distance=3.0):
     return pose
 
 
-def picture(meshes, azim=150, elev=15):
-    """RGB image of the meshes, one colour each (grey if only one)."""
+def picture(meshes, azim=150, elev=15, colors=None):
+    """RGB image of the meshes, one colour each (grey if only one). colors: a colour number per mesh (default 0, 1,
+    2, ...), so an animation can keep a primitive's colour when the list order changes."""
     global renderer
     renderer = renderer or pyrender.OffscreenRenderer(SIZE, SIZE)
     scene = pyrender.Scene(bg_color=[1.0, 1.0, 1.0, 1.0], ambient_light=[0.35] * 3)
-    for k, m in enumerate(meshes):
-        color = list(plt.cm.tab20(k % 20)[:3]) if len(meshes) > 1 else [0.75] * 3
+    for k, m in zip(colors or range(len(meshes)), meshes):
+        color = list(PALETTE[k % len(PALETTE)]) if len(meshes) > 1 else [0.75] * 3
         material = pyrender.MetallicRoughnessMaterial(baseColorFactor=color + [1.0], metallicFactor=0.0,
                                                       roughnessFactor=0.8)
         plain = trimesh.Trimesh(m.vertices, m.faces)  # drop the file's own colours, so every mesh is lit alike
@@ -70,9 +72,9 @@ def picture(meshes, azim=150, elev=15):
     return renderer.render(scene)[0]
 
 
-def draw(ax, meshes, title, azim=150):
+def draw(ax, meshes, title, azim=150, colors=None):
     """The picture on a matplotlib axis, `title` under it. Returns the image, so animations can replace it."""
-    image = ax.imshow(picture(meshes, azim))
+    image = ax.imshow(picture(meshes, azim, colors=colors))
     ax.set_axis_off()
     ax.text(0.5, 0.0, title, transform=ax.transAxes, ha="center", va="top", fontsize=10)
     return image
