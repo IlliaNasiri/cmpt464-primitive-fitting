@@ -4,3 +4,4 @@ torch
 trimesh
 matplotlib
 scikit-image
+pyrender

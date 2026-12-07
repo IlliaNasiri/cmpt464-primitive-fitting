@@ -79,6 +79,11 @@ def refit_parts(ind, d):
     return torch.cat([rest, fit_pieces(d["voxel_centers_np"][covered], d)])
 
 
+def ours(shape, seed=0, history=None):
+    return evolve(shape, superfrustums, seed=seed, edits=EDITS + (add_parts, refit_parts), start_edit=add_parts,
+                  generations=24, steps=100, points_per_step=(2048, 1024), history=history)
+
+
 if __name__ == "__main__":
     args = argparse.ArgumentParser()
     args.add_argument("--method", choices=("evolution", "resfit"), default="evolution")
@@ -86,9 +91,7 @@ if __name__ == "__main__":
     args = args.parse_args()
     prim = superfrustums
     if args.method == "evolution":
-        method = lambda _, shape: evolve(shape, prim, seed=args.seed, edits=EDITS + (add_parts, refit_parts),
-                                         start_edit=add_parts, generations=24, steps=100,
-                                         points_per_step=(2048, 1024))
+        method = lambda _, shape: ours(shape, args.seed)
         out = "ours"
     else:
         method = lambda _, shape: resfit(shape, prim, seed=args.seed, add_edit=add_parts, start_edit=add_parts,

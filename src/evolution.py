@@ -223,16 +223,21 @@ def setup(shape, prim, k_penalty, seed, start_edit, points_per_step, n_start=4):
 
 
 def evolve(shape, prim, mu=4, n_children=12, generations=12, steps=300, final_steps=500, k_penalty=0.003, seed=0,
-           edits=EDITS, start_edit=add, points_per_step=(8192, None)):
+           edits=EDITS, start_edit=add, points_per_step=(8192, None), history=None):
+    """history: a list that, if given, receives the best assembly after the start, every generation and the end."""
+    history = [] if history is None else history
     d, first = setup(shape, prim, k_penalty, seed, start_edit, points_per_step)
     first = refine([first], d, steps)[0]
     pop = [(fitness([first], d)[0], first)]
+    history.append(first)
     for gen in range(generations):
         parents = [random.choice(pop)[1] for _ in range(n_children)]
         children = refine([random.choice(edits)(parent, d) for parent in parents], d, steps)
         pop = sorted(pop + list(zip(fitness(children, d), children)), key=lambda x: x[0])[:mu]  # (mu + lambda)
+        history.append(pop[0][1])
         print(f"  gen {gen:3d}  fitness {pop[0][0]:.4f}  K {len(pop[0][1])}", flush=True)
-    return refine([prune(pop[0][1], d)], d, final_steps)[0]
+    history.append(refine([prune(pop[0][1], d)], d, final_steps)[0])
+    return history[-1]
 
 
 def resfit(shape, prim, n_add=4, steps=300, final_steps=500, k_penalty=0.003, seed=0, max_rounds=20, patience=3,

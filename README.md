@@ -70,6 +70,9 @@ flowchart LR
     P -->|"after 24 generations"| E["prune useless primitives<br/>+ 500 Adam steps"]
 ```
 
+![How our method learns: best assembly per generation](figures/learning.gif)
+*The best assembly of the population after the start, after each generation, and at the end (after pruning).*
+
 This is a *memetic algorithm*: evolution on top, local optimization (Adam) inside every step
 (`src/evolution.py: evolve`).
 
@@ -130,6 +133,13 @@ Per shape, seed 0 (IoU / Chamfer / K):
 | rod | .980 / .0100 / 1 | **.981** / .0100 / 1 | .980 / .0100 / 1 | .952 / .0194 / 1 |
 | sofa | **.896** / .0207 / 6 | .810 / **.0205** / 7 | .805 / .0244 / 3 | .674 / .0261 / 6 |
 
+**Turning views** (target, ours, ResFit + convex, ResFit, Adam):
+
+![hand](figures/turntable_hand.gif)
+![pot](figures/turntable_pot.gif)
+![dog](figures/turntable_dog.gif)
+![sofa](figures/turntable_sofa.gif)
+
 **Ablation: convex pieces.** Evolution without the convex edits (`results/evolution`, seeds 0–2) reaches mean IoU
 0.823 with ~7 primitives; ResFit without them 0.802. The convex pieces are worth about +0.08 to +0.10 IoU for both search
 methods, and evolution adds another +0.04 on top of them.
@@ -185,7 +195,10 @@ src/
   baseline.py        Adam baseline + evaluate() and run_all(), which every method uses to write results
   evolution.py       the evolution loop (fitness, Adam refinement, structural edits, pruning) + ResFit baseline
   ours.py            our method: convex pieces, add_parts, refit_parts; runs ours or ResFit + convex
-  render.py          the figures: one row per shape, one column per results folder
+  viz/
+    render.py        the static figures: one row per shape, one column per results folder
+    turntable.py     the turning GIFs: one per shape, target and all methods side by side
+    learning.py      the learning GIF: a fresh run of ours, best assembly after every generation
 results/<method>/seed<N>/
   metrics.json       per shape and mean: iou, voxel_iou, chamfer, k, seconds
   <shape>.pt         the fitted parameters, (K, 14) tensor      (Git LFS)
@@ -245,10 +258,11 @@ the end.
 **5. Look at the results:**
 
 ```bash
-.venv/bin/python src/render.py out.png results/ours/seed0 results/resfit_convex/seed0
+.venv/bin/python src/viz/render.py out.png results/ours/seed0 results/resfit_convex/seed0
 ```
 
-This draws one row per shape: the target, then one column per folder. The `.obj` files open in MeshLab or Blender,
+This draws one row per shape: the target, then one column per folder. `src/viz/turntable.py` makes the turning GIFs
+and `src/viz/learning.py` the learning GIF, both in `figures/`. Pictures are drawn on the GPU with pyrender (headless OpenGL through EGL), so all figures take about 3 minutes, most of it the fresh run behind the learning GIF. The `.obj` files open in MeshLab or Blender,
 one mesh per primitive.
 
 ## 10. Limitations and next steps
