@@ -27,7 +27,7 @@ from data import DATA_DIR
 
 NAMES = {"ours": "Ours", "resfit_convex": "ResFit + convex pieces", "resfit": "ResFit (our reimpl.)", "adam": "Adam",
          "evolution": "Ours without convex pieces"}  # results/<method>/seed<N> -> column label
-SIZE = 400  # pixels per picture
+SIZE = 600  # pixels per picture
 renderer = None
 
 
