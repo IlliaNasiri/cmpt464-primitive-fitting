@@ -197,18 +197,59 @@ figures/             the images in this README
 
 ## 9. How to run
 
-```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt   # needs a CUDA GPU
-# data: context/5_shapes/reference_models_processed/<shape>/ (course files, not in git)
+**Requirements:** Linux or Windows with an NVIDIA GPU (CUDA). The Adam refinement uses CUDA graphs, so there is no
+CPU fallback. Tested with Python 3.13, PyTorch 2.5.1 (CUDA 12.4) on an RTX 4070 Laptop (8 GB), and
+[Git LFS](https://git-lfs.com) for the result meshes.
 
-.venv/bin/python src/ours.py                   # ours             -> results/ours/seed0
-.venv/bin/python src/ours.py --method resfit   # ResFit + convex  -> results/resfit_convex/seed0
-.venv/bin/python src/baseline.py               # Adam at ours' K  -> results/adam/seed0  (run after ours)
-.venv/bin/python src/evolution.py --method resfit   # ResFit, no convex pieces -> results/resfit/seed0
+**1. Clone** (with the result meshes):
+
+```bash
+git lfs install
+git clone https://github.com/IlliaNasiri/cmpt464-primitive-fitting.git
+cd cmpt464-primitive-fitting
+```
+
+**2. Create the virtual environment** (run everything from the repository root):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip install -r requirements.txt
+.venv/bin/python -c "import torch; print(torch.cuda.is_available())"   # must print True
+```
+
+If it prints `False`, install the CUDA build of PyTorch for your driver from
+[pytorch.org](https://pytorch.org/get-started/locally/), then run the pip line again.
+
+**3. Add the data** (the course's shapes, not in git). Copy them so this path exists:
+
+```
+context/5_shapes/reference_models_processed/
+  dog/  hand/  pot/  rod/  sofa/
+    <shape>.obj   surface_points.ply   voxel_and_sdf.npz
+```
+
+**4. Run.** Each command fits all 5 shapes and writes `metrics.json`, `.pt` and `.obj` per shape. It **overwrites**
+the folder it writes to, so copy the old results first if you want to keep them.
+
+| command | method | writes to | time (all 5 shapes) |
+|---|---|---|---|
+| `.venv/bin/python src/ours.py` | ours | `results/ours/seed0` | ~2 min |
+| `.venv/bin/python src/ours.py --method resfit` | ResFit + convex pieces | `results/resfit_convex/seed0` | ~1 min |
+| `.venv/bin/python src/baseline.py` | Adam, at ours' K (run ours first) | `results/adam/seed0` | ~9 min |
+| `.venv/bin/python src/evolution.py --method resfit` | ResFit, no convex pieces | `results/resfit/seed0` | ~5 min |
+| `.venv/bin/python src/evolution.py` | evolution, no convex pieces | `results/evolution/seed0` | ~5 min |
+
+Add `--seed N` for another seed (writes `seed<N>`). Progress is printed per generation, and the metrics per shape at
+the end.
+
+**5. Look at the results:**
+
+```bash
 .venv/bin/python src/render.py out.png results/ours/seed0 results/resfit_convex/seed0
 ```
 
-Add `--seed N` for other seeds. Meshes: `git lfs pull`.
+This draws one row per shape: the target, then one column per folder. The `.obj` files open in MeshLab or Blender,
+one mesh per primitive.
 
 ## 10. Limitations and next steps
 
