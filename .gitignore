@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+context/
+.idea/
+.claude
+logs/
+*.log
+experiments/
+PLAN.md
