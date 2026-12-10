@@ -7,6 +7,7 @@ Primitive module interface:
     bounds(params)                center (K, 3) and radius (K,) of a ball containing each primitive
     random_primitives(k, surface) k random primitives in the shape's bounding box (the baseline's start)
     fit_region(points)            one primitive fitted to a region, (N, 3) numpy -> (1, N_PARAMS)
+    candidates(points)            several primitives fitted to a region, for ours.py to choose from -> (C, N_PARAMS)
     split_one(row)                one primitive cut in two -> (2, N_PARAMS)
     reshape(row)                  same placement, a random new shape (box / round / tapered / ...) -> (N_PARAMS,)
 """
