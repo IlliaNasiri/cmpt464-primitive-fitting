@@ -6,7 +6,7 @@ a palm with fingers becomes a mitten. But a SuperFrustum can also bend and be ho
 convex" but "does one primitive fit it": for each piece, superfrustums.candidates gives a straight, a bent and a hollow
 primitive fitted in closed form; the best voxel IoU with the piece is kept. Below 0.7, the piece is cut in two at the
 median of its longest axis and each half is tried again. A handle's arc stays one bent primitive, a ring one hollow one.
-(Version 9 cut on convexity, volume / convex-hull volume < 0.7, the idea of approximate convex decomposition, e.g.
+(Version 10 cut on convexity, volume / convex-hull volume < 0.7, the idea of approximate convex decomposition, e.g.
 V-HACD; that cut every handle into straight sticks.)
 
   add_parts    an uncovered region (residual_region in evolution.py), cut into pieces, one primitive per piece.

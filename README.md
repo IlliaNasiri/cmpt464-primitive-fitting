@@ -11,16 +11,18 @@ interleaved. ResFit makes those decisions greedily and never revisits them; a po
 <p align="center"><img src="figures/story_pot.gif" width="480" alt="How our method rebuilds the pot, step by step"></p>
 
 ![Our method vs the baselines on the 5 shapes](figures/methods_seed0.png)
-*Columns: target, ours, ResFit + convex pieces, ResFit (our reimplementation), Adam. One colour per primitive.*
+*Columns: target, ours, ResFit + pieces, ResFit (our reimplementation), Adam; seed 0. One colour per primitive.*
 
-| method (seed 0, mean of 5 shapes) | IoU ↑ | Chamfer ↓ | primitives | seconds / shape |
+| method (mean of 5 shapes, 3 seeds) | IoU ↑ | Chamfer ↓ | primitives | seconds / shape |
 |---|---|---|---|---|
-| **ours** (evolution + Adam + convex pieces) | **0.919** | **0.0153** | 16.6 | 25 |
-| ResFit + convex pieces (same tools, greedy, no evolution) | 0.882 | 0.0165 | 14.0 | 13 |
-| ResFit, our reimplementation (3 seeds) | 0.802 | 0.0225 | 6.8 | 54 |
-| Adam from random primitives (same K as ours) | 0.837 | 0.0218 | 16.6 | 102 |
+| **ours** (evolution + Adam + piece edits) | **0.914** ± .006 | **0.0161** | 16.5 | 48 |
+| ResFit + pieces (same tools, greedy, no evolution) | 0.878 ± .019 | 0.0178 | 14.1 | 34 |
+| ResFit, our reimplementation | 0.804 ± .004 | 0.0213 | 7.3 | 66 |
+| Adam from random primitives (same K as ours) | 0.799 ± .024 | 0.0222 | 16.5 | 336 |
 
-IoU: volume overlap with the shape, on held-out points. Chamfer: distance between the two surfaces.
+IoU: volume overlap with the shape, on held-out points. Chamfer: distance between the two surfaces. ± is the standard
+deviation over seeds 0–2. Seconds: median per shape on a laptop RTX 4060 (a median, because the laptop slept during
+some runs and the wall-clock time of those shapes in `metrics.json` includes the sleep).
 
 ---
 
@@ -58,13 +60,19 @@ One primitive that covers boxes, cylinders, cones and spheres, plus tapered, ben
 We implemented it from the ResFit supplementary material (their code is not public), with one documented change: the
 paper's formula gives wrong distances deep inside solid primitives, so we moved the inner edge (details in the file).
 
+The five shape numbers (roundness, dilation, taper, bend, hollowness) are squashed by a sigmoid. Adam moves each raw
+number by about its learning rate per step, so a value started near 0 or 1 barely moves in the 100 steps a child gets.
+Worse, a primitive started straight (bend 0.001) has a bend angle below the formula's floor, where its gradient is
+exactly zero: in our first versions no primitive ever bent. Two fixes: primitives start near, not at, the straight
+solid shape (bend and hollowness 0.02, taper 0.99), and the raw numbers enter the sigmoid multiplied by 4.
+
 Using their primitive means the only difference between us and ResFit is **how the primitives are chosen**.
 
 ## 3. Our method
 
 ```mermaid
 flowchart LR
-    S["start: cover the shape<br/>with convex pieces"] --> P["population<br/>(4 best assemblies)"]
+    S["start: cover the shape<br/>with pieces"] --> P["population<br/>(4 best assemblies)"]
     P --> C["12 children:<br/>survivor + 1 structural edit"]
     C --> A["100 Adam steps per child<br/>(all children at once on the GPU)"]
     A --> F["fitness of each child"]
@@ -83,8 +91,8 @@ This is a *memetic algorithm*: evolution on top, local optimization (Adam) insid
 | edit | what it does | file |
 |---|---|---|
 | add | fit one primitive to the largest uncovered part of the shape | evolution.py |
-| add_parts | same region, but cut into convex pieces first, one primitive each | ours.py |
-| refit_parts | take a primitive that spills outside the shape, cut what it covers into convex pieces, refit | ours.py |
+| add_parts | same region, but cut into pieces first, one primitive each | ours.py |
+| refit_parts | take a primitive that spills outside the shape, cut what it covers into pieces, refit | ours.py |
 | split | cut a primitive in two along its longest axis | evolution.py |
 | merge | replace two nearby primitives by one | evolution.py |
 | remove | delete a primitive | evolution.py |
@@ -101,10 +109,21 @@ This is a *memetic algorithm*: evolution on top, local optimization (Adam) insid
 
 IoU alone is not enough: it ignores thin parts (the pot's handles) and lets primitives poke out.
 
-**Why convex pieces** (`src/ours.py`). A straight, solid SuperFrustum is convex. Fitted to a region with holes or dents
-it fills them in: a ring becomes a disc, a hand becomes a mitten. So before fitting, a region is cut in two at the
-median of its longest axis until each piece is close to convex (volume / convex-hull volume ≥ 0.7). This is the idea
-behind approximate convex decomposition (e.g. V-HACD).
+**Why pieces** (`src/ours.py: fit_pieces`). One straight, solid primitive fitted to a region with holes or dents fills
+them in: a ring becomes a disc, a hand becomes a mitten. So a region is cut in two at the median of its longest axis
+until one primitive fits each piece. "Fits" is tested directly: `superfrustums.candidates` fits five primitives to the
+piece in closed form, and the piece is kept whole if the best reaches voxel IoU 0.7 with it.
+
+| candidate | closed-form fit |
+|---|---|
+| straight | box on the piece's principal axes, sized to its extent |
+| bent | circle fitted to the piece in the plane of its two longest axes; the arc is the circle minus the largest angular gap between the piece's points |
+| ring (one per principal axis) | circle fitted to the piece seen along that axis; inner and outer radius from the spread in radius (a plain cylinder if there is no hole) |
+
+On test shapes each candidate wins where it should: a half ring goes to the bent one (IoU 0.82, straight 0.36), a
+closed ring to the ring (0.85), a bar to the straight one (0.75). An earlier version cut on convexity instead (volume /
+convex-hull volume ≥ 0.7, the idea of approximate convex decomposition, e.g. V-HACD); a handle is not convex, so it was
+always cut into straight sticks (see §6, version 11).
 
 **Why refit_parts.** This is the "change your mind" move that a greedy method lacks. Early on, one primitive often
 covers three fingers or closes a handle's hole. The add edits only look at what is still uncovered, so without
@@ -119,39 +138,41 @@ All use the same primitive, data and metrics.
 - **ResFit** (`src/evolution.py: resfit`, our reimplementation of their greedy loop): each round adds primitives on
   the uncovered region, optimizes everything, prunes; stops after 3 rounds without improvement. Simplified: no
   Gumbel existence probabilities, curvature weights or two-phase schedule, so it is weaker than the paper's numbers.
-- **ResFit + convex pieces** (`python src/ours.py --method resfit`): the same greedy loop, with our convex
-  pieces for the start and every add. This is the **fair** comparison: same tools as ours, no evolution.
+- **ResFit + pieces** (`python src/ours.py --method resfit`): the same greedy loop, with our pieces for the
+  start and every add. This is the **fair** comparison: same tools as ours, no evolution.
   The gap between it and ours is what evolution adds.
 
 ## 5. Results
 
-Per shape, seed 0 (IoU / Chamfer / K):
+Per shape, mean of seeds 0–2 (IoU / Chamfer / K):
 
-| shape | ours | ResFit + convex | ResFit | Adam |
+| shape | ours | ResFit + pieces | ResFit | Adam |
 |---|---|---|---|---|
-| dog | **.916** / **.0152** / 27 | .902 / .0161 / 20 | .795 / .0245 / 10 | .915 / .0155 / 27 |
-| hand | **.882** / **.0132** / 20 | .808 / .0172 / 16 | .829 / .0157 / 10 | .798 / .0254 / 20 |
-| pot | **.920** / **.0175** / 29 | .907 / .0188 / 26 | .767 / .0312 / 11 | .845 / .0227 / 29 |
-| rod | .980 / .0100 / 1 | **.981** / .0100 / 1 | .980 / .0100 / 1 | .952 / .0194 / 1 |
-| sofa | **.896** / .0207 / 6 | .810 / **.0205** / 7 | .805 / .0244 / 3 | .674 / .0261 / 6 |
+| dog | **.932** / **.0145** / 26.3 | **.932** / .0147 / 23.3 | .875 / .0176 / 13.7 | .887 / .0191 / 26.3 |
+| hand | **.915** / **.0123** / 22.0 | .766 / .0194 / 12.7 | .721 / .0199 / 7.7 | .805 / .0171 / 22.0 |
+| pot | **.920** / **.0180** / 22.7 | .891 / .0216 / 20.7 | .784 / .0308 / 11.0 | .792 / .0255 / 22.7 |
+| rod | .981 / .0100 / 1 | .981 / .0100 / 1 | **.982** / .0100 / 1 | .863 / .0218 / 1 |
+| sofa | **.820** / .0256 / 10.3 | .819 / **.0233** / 13.0 | .658 / .0280 / 3.3 | .649 / .0276 / 10.3 |
 
-**Turning views** (target, ours, ResFit + convex, ResFit, Adam):
+Evolution matters most on the hand (+0.15 IoU over ResFit + pieces): there the first pieces cover several fingers at
+once, and only `refit_parts`, which greedy ResFit lacks, takes them apart again. On the dog and the sofa the two tie.
+
+**Turning views** (target, ours, ResFit + pieces, ResFit, Adam):
 
 ![hand](figures/turntable_hand.gif)
 ![pot](figures/turntable_pot.gif)
 ![dog](figures/turntable_dog.gif)
 ![sofa](figures/turntable_sofa.gif)
 
-**Ablation: convex pieces.** Evolution without the convex edits (`results/evolution`, seeds 0–2) reaches mean IoU
-0.823 with ~7 primitives; ResFit without them 0.802. The convex pieces are worth about +0.08 to +0.10 IoU for both search
+**Ablation: piece edits.** Evolution without `add_parts` and `refit_parts` (`results/evolution`) reaches mean IoU
+0.849 ± .002 with 6.2 primitives; ResFit without them 0.804. The piece edits are worth +0.07 IoU for both search
 methods, and evolution adds another +0.04 on top of them.
 
-![Ablation: evolution without vs with convex pieces](figures/convex_ablation_seed0.png)
-*Columns: target, evolution without convex pieces, ours.*
+![Ablation: evolution without vs with piece edits](figures/pieces_ablation_seed0.png)
+*Columns: target, evolution without piece edits, ours; seed 0.*
 
-Caveats: the ablation runs (`evolution`, `resfit`) used the older, slower settings (12 generations × 300 Adam steps,
-8192 points per step). Ours, ResFit + convex and Adam are single-seed so far; IoU differences around 0.01 can be
-run-to-run noise.
+Caveat: the ablation runs (`evolution`, `resfit`) use `evolution.py`'s default schedule (12 generations × 300 Adam
+steps, 8192 points per step), not ours' (24 × 100, 2048 + 1024 points).
 
 ## 6. What we tried along the way
 
@@ -166,8 +187,12 @@ run-to-run noise.
 | 8 | switch to SuperFrustum; Adam inside every generation; convex pieces | big jump (IoU .877 over 3 seeds); hand unstable |
 | 9 | + refit_parts, convex start | hand fixed, handle loops open (IoU .917) |
 | 10 | 7× faster code, lighter schedule | same accuracy at 25 s / shape (was 182 s) |
+| 11 | pieces cut by "does one primitive fit" (straight, bent, ring) instead of convexity; bend, taper, hollowness made reachable (§2) | IoU .914 vs .894 for version 10, 3 seeds, same GPU; hand .915 vs .880; pot handles become bent primitives |
 
-Also tried and dropped (short tests on hand + pot): trying 54 shape variants per piece (slower, no better); an overlap
+Version 10 is commit `158c7e2`; its 3-seed numbers above were run on the same RTX 4060 as version 11.
+
+Also tried and dropped (short tests on hand + pot): trying 54 shape variants per piece (slower, no better; that was
+before the zero-gradient fix in §2, so bent variants could not be tuned); an overlap
 penalty in the loss or fitness (less overlap, lower accuracy); a higher cost per primitive (hand becomes a mitten); a
 final pruning with re-tuning (fewer primitives, but hand and pot got worse).
 
@@ -184,7 +209,8 @@ Profiling showed 93% of the time is the batched Adam refinement. The fixes (`src
 - **A CUDA graph**: one Adam step is recorded once and replayed, removing about 1000 kernel launches from Python per step.
 - **Schedule**: 24 generations × 100 Adam steps per child instead of 12 × 300. More decisions, the same quality.
 
-Result: 182 → 25 seconds per shape on a laptop RTX 4070, same accuracy.
+Result: 182 → 25 seconds per shape on a laptop RTX 4070, same accuracy. (Version 11 takes ~48 s per shape on a
+laptop RTX 4060.)
 
 ## 8. Repository layout
 
@@ -193,10 +219,10 @@ src/
   data.py            load a shape; split the sdf samples into fitting / held-out halves
   metrics.py         IoU and Chamfer
   geometry.py        everything that works for any primitive: union, rotation, surface points, meshes
-  superfrustums.py   the SuperFrustum: parameters, signed distance, fit to a region, split, reshape
+  superfrustums.py   the SuperFrustum: parameters, signed distance, closed-form fits (straight, bent, ring), split, reshape
   baseline.py        Adam baseline + evaluate() and run_all(), which every method uses to write results
   evolution.py       the evolution loop (fitness, Adam refinement, structural edits, pruning) + ResFit baseline
-  ours.py            our method: convex pieces, add_parts, refit_parts; runs ours or ResFit + convex
+  ours.py            our method: fit_pieces, add_parts, refit_parts; runs ours or ResFit + pieces
   viz/
     render.py        the static figures: one row per shape, one column per results folder
     turntable.py     the turning GIFs: one per shape, target and all methods side by side
@@ -209,7 +235,7 @@ results/<method>/seed<N>/
 figures/             the images in this README
 ```
 
-`results/`: `ours`, `resfit_convex`, `adam` (seed 0) and the ablations `evolution`, `resfit` (seeds 0–2).
+`results/`: `ours`, `resfit_convex` (ResFit + pieces), `adam` and the ablations `evolution`, `resfit`, all seeds 0–2.
 
 ## 9. How to run
 
@@ -249,11 +275,13 @@ the folder it writes to, so copy the old results first if you want to keep them.
 
 | command | method | writes to | time (all 5 shapes) |
 |---|---|---|---|
-| `.venv/bin/python src/ours.py` | ours | `results/ours/seed0` | ~2 min |
-| `.venv/bin/python src/ours.py --method resfit` | ResFit + convex pieces | `results/resfit_convex/seed0` | ~1 min |
-| `.venv/bin/python src/baseline.py` | Adam, at ours' K (run ours first) | `results/adam/seed0` | ~9 min |
-| `.venv/bin/python src/evolution.py --method resfit` | ResFit, no convex pieces | `results/resfit/seed0` | ~5 min |
-| `.venv/bin/python src/evolution.py` | evolution, no convex pieces | `results/evolution/seed0` | ~5 min |
+| `.venv/bin/python src/ours.py` | ours | `results/ours/seed0` | ~4 min |
+| `.venv/bin/python src/ours.py --method resfit` | ResFit + pieces | `results/resfit_convex/seed0` | ~3 min |
+| `.venv/bin/python src/baseline.py` | Adam, at ours' K (run ours first) | `results/adam/seed0` | ~28 min |
+| `.venv/bin/python src/evolution.py --method resfit` | ResFit, no piece edits | `results/resfit/seed0` | ~6 min |
+| `.venv/bin/python src/evolution.py` | evolution, no piece edits | `results/evolution/seed0` | ~7 min |
+
+(Times on a laptop RTX 4060.)
 
 Add `--seed N` for another seed (writes `seed<N>`). Progress is printed per generation, and the metrics per shape at
 the end.
@@ -270,11 +298,15 @@ one mesh per primitive.
 
 ## 10. Limitations and next steps
 
-- **Handles are built from straight sticks.** A bent primitive only appears if it starts near the right bend.
-- **Overlap**: in the palm and the pot's body several primitives cover the same volume, so K is higher than needed.
-- **Compute is not equal yet**: ResFit + convex stops on its own after ~13 s per shape, ours runs 25 s. A fair
+- **Too many primitives, and overlap**: in the palm and the pot's body several primitives cover the same volume.
+  Version 11 did not lower K (16.5, was 15.7). The cost per primitive (0.003) is small next to IoU differences, and
+  pruning can only delete, never replace two primitives by one bent one.
+- **Sofa surfaces**: ours' Chamfer on the sofa is worse than ResFit + pieces' (.0256 vs .0233). Likely cause, not
+  yet verified: thin slabs get hollowness above 0.5, which leaves a thin cavity inside that barely changes IoU but
+  adds inner walls to the surface Chamfer samples.
+- **Compute is not equal yet**: ResFit + pieces stops on its own after ~34 s per shape, ours runs ~48 s. A fair
   comparison should give ResFit the same time budget.
-- More seeds, and the plan's next step: **symmetry edits** (one primitive mirrored or repeated, e.g. a chair's 4
+- The plan's next step: **symmetry edits** (one primitive mirrored or repeated, e.g. a chair's 4
   legs become one leg and 4 placements), a yes/no decision only evolution can make.
 
 ---

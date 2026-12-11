@@ -27,8 +27,8 @@ import superfrustums
 from baseline import SHAPES
 from data import DATA_DIR
 
-NAMES = {"ours": "Ours", "resfit_convex": "ResFit + convex pieces", "resfit": "ResFit (our reimpl.)", "adam": "Adam",
-         "evolution": "Ours without convex pieces"}  # results/<method>/seed<N> -> column label
+NAMES = {"ours": "Ours", "resfit_convex": "ResFit + pieces", "resfit": "ResFit (our reimpl.)", "adam": "Adam",
+         "evolution": "Ours without piece edits"}  # results/<method>/seed<N> -> column label
 SIZE = 600  # pixels per picture
 PALETTE = plt.cm.tab20.colors + plt.cm.tab20b.colors  # 40 colours
 renderer = None
