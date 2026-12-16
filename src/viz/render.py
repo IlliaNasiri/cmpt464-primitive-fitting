@@ -2,9 +2,10 @@
 colour per primitive, K and IoU under each picture. Pictures are drawn on the GPU with pyrender (OpenGL, headless
 through EGL); matplotlib only lays them out.
 
-Run from the project root:  python src/viz/render.py OUT.png FOLDER [FOLDER ...]
+Run from the project root:  python src/viz/render.py OUT.png FOLDER [FOLDER ...] [--shapes ...] [--views AZIMUTH ...]
 e.g. python src/viz/render.py ours_vs_resfit.png results/ours/seed0 results/resfit_convex/seed0
 """
+import argparse
 import itertools
 import json
 import os
@@ -115,16 +116,26 @@ def result_meshes(folder, name):
 
 
 if __name__ == "__main__":
-    out, folders = sys.argv[1], sys.argv[2:]
-    fig, axes = plt.subplots(len(SHAPES), len(folders) + 1, figsize=(4 * (len(folders) + 1), 4 * len(SHAPES)))
-    for r, name in enumerate(SHAPES):
-        draw(axes[r, 0], target_mesh(name), "")
+    args = argparse.ArgumentParser()
+    args.add_argument("out")
+    args.add_argument("folders", nargs="+")
+    args.add_argument("--shapes", nargs="+", default=SHAPES)
+    args.add_argument("--views", type=float, nargs="+", default=[150], help="camera azimuths, one set of columns each")
+    args = args.parse_args()
+    columns = [(azim, folder) for azim in args.views for folder in [None] + args.folders]  # None: the target
+    fig, axes = plt.subplots(len(args.shapes), len(columns), figsize=(4 * len(columns), 4 * len(args.shapes)),
+                             squeeze=False)
+    for r, name in enumerate(args.shapes):
         axes[r, 0].text(-0.05, 0.5, name, transform=axes[r, 0].transAxes, ha="right", va="center", fontsize=16,
                         fontweight="bold")
-        for c, folder in enumerate(folders):
-            meshes, score = result_meshes(folder, name)
-            draw(axes[r, c + 1], meshes, f"K={score['k']}  IoU {score['iou']:.3f}")
-    for ax, label in zip(axes[0], ["Target"] + [method_name(f) for f in folders]):
-        ax.set_title(label, fontsize=16, fontweight="bold")
+        for c, (azim, folder) in enumerate(columns):
+            if folder is None:
+                draw(axes[r, c], target_mesh(name), "", azim)
+            else:
+                meshes, score = result_meshes(folder, name)
+                draw(axes[r, c], meshes, f"K={score['k']}  IoU {score['iou']:.3f}", azim)
+    for ax, (azim, folder) in zip(axes[0], columns):
+        label = "Target" if folder is None else method_name(folder)
+        ax.set_title(label if len(args.views) == 1 else f"{label}, {azim:.0f}°", fontsize=16, fontweight="bold")
     plt.tight_layout()
-    plt.savefig(out, dpi=100, bbox_inches="tight")  # tight: keep the row labels left of the first column
+    plt.savefig(args.out, dpi=100, bbox_inches="tight")  # tight: keep the row labels left of the first column
